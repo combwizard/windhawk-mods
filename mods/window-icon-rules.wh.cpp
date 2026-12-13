@@ -2,7 +2,7 @@
 // @id              window-icon-rules
 // @name            Per-project window icons
 // @description     Gives each window of chosen programs its own icon, based on the project name in its title
-// @version         0.3
+// @version         0.4
 // @include         explorer.exe
 // @architecture    x86-64
 // @compilerOptions -lgdiplus -lgdi32
@@ -43,6 +43,9 @@ taskbar button.
 - Windows showing the same project get the same icon.
 - Tags VS Code adds after the name, such as `[SSH: host]` or `(Workspace)`,
   are left out of the initials, so `tools [SSH: server]` gets "To".
+- A per-project override can set the letters (up to 3), the colour, or an
+  `.ico` file. Its project name must match the title exactly, tags included,
+  for example `tools [SSH: server]`.
 - Every 10 seconds the mod checks that its windows still show their icon, and
   sets it again if the program replaced it or the icon was lost.
 - A changed Peacock colour is picked up the next time the window's title
@@ -102,6 +105,11 @@ taskbar button.
       $description: >-
         Background colour of the generated icon as #RRGGBB. Leave empty for the
         automatic colour.
+    - text: ""
+      $name: Letters
+      $description: >-
+        Up to 3 characters to show on the generated icon instead of the
+        project's initials, used exactly as typed. Leave empty for the initials.
   $name: Per-project overrides
 */
 // ==/WindhawkModSettings==
@@ -137,6 +145,7 @@ struct Override {
     std::wstring iconPath;
     bool hasColor = false;
     COLORREF color = 0;
+    std::wstring text;  // replaces the initials when not empty
 };
 
 struct {
@@ -360,13 +369,15 @@ HICON GenerateIcon(int size, COLORREF bg, const std::wstring& text) {
             Gdiplus::Color(255, GetRValue(bg), GetGValue(bg), GetBValue(bg)));
         g.FillPath(&fill, &path);
 
-        Gdiplus::REAL fontPx = w * (text.size() > 1 ? 0.50f : 0.66f);
+        Gdiplus::REAL fontPx =
+            w * (text.size() >= 3 ? 0.36f : text.size() == 2 ? 0.50f : 0.66f);
         Gdiplus::FontFamily family(L"Segoe UI");
         Gdiplus::Font font(&family, fontPx, Gdiplus::FontStyleBold,
                            Gdiplus::UnitPixel);
         Gdiplus::StringFormat format;
         format.SetAlignment(Gdiplus::StringAlignmentCenter);
         format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        format.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
         Gdiplus::SolidBrush textBrush(
             Gdiplus::Color(255, GetRValue(fg), GetGValue(fg), GetBValue(fg)));
         Gdiplus::RectF rect(inset, inset, w, w);
@@ -670,7 +681,9 @@ const IconPair* GetIconsForName(const std::wstring& name,
                    !ReadProjectColor(source.file, &color)) {
             color = ColorForName(nameUpper);
         }
-        std::wstring text = Initials(name, g_settings.letters);
+        std::wstring text = match && !match->text.empty()
+                                ? match->text
+                                : Initials(name, g_settings.letters);
         pair.big = GenerateIcon(kBigIconSize, color, text);
         pair.small = GenerateIcon(kSmallIconSize, color, text);
         if (!pair.big || !pair.small) {
@@ -942,6 +955,10 @@ void LoadSettings() {
         PCWSTR color = Wh_GetStringSetting(L"overrides[%d].color", i);
         o.hasColor = *color && ParseColor(color, &o.color);
         Wh_FreeStringSetting(color);
+
+        PCWSTR text = Wh_GetStringSetting(L"overrides[%d].text", i);
+        o.text = Trim(text).substr(0, 3);
+        Wh_FreeStringSetting(text);
 
         g_settings.overrides.push_back(std::move(o));
     }
